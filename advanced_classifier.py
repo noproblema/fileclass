@@ -3,11 +3,13 @@ import sys
 import json
 import csv
 import mimetypes
+import argparse
 from pathlib import Path
 from collections import defaultdict
 
 class FileClassifier:
     def __init__(self):
+        # Define file type categories
         self.categories = {
             'audio': {'extensions': {'.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.wma'}, 'mime_patterns': ['audio/']},
             'video': {'extensions': {'.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.mpg'}, 'mime_patterns': ['video/']},
@@ -22,6 +24,7 @@ class FileClassifier:
         mimetypes.init()
 
     def classify_file(self, file_path):
+        """Classify a single file by type"""
         path = Path(file_path)
         ext = path.suffix.lower()
         mime_type, _ = mimetypes.guess_type(str(file_path))
@@ -36,6 +39,7 @@ class FileClassifier:
         return 'other'
 
     def scan_directory(self, root_path, follow_symlinks=False):
+        """Scan directory tree and classify all files"""
         root = Path(root_path)
         if not root.exists():
             raise ValueError(f"Directory does not exist: {root_path}")
@@ -67,8 +71,33 @@ class FileClassifier:
                     
         return dict(results), total_files
 
+    def print_summary(self, results, total_files):
+        """Print a summary of the classification results"""
+        print(f"\n{'='*50}")
+        print("FILE CLASSIFICATION SUMMARY")
+        print(f"{'='*50}")
+        print(f"Total files scanned: {total_files}")
+        print(f"{'='*50}")
+        
+        for category, files in sorted(results.items()):
+            count = len(files)
+            percentage = (count / total_files * 100) if total_files > 0 else 0
+            total_size = sum(f['size'] for f in files)
+            print(f"{category.upper():<12}: {count:>4} files ({percentage:5.1f}%) - {self._format_size(total_size)}")
+            
+            extensions = defaultdict(int)
+            for file in files:
+                extensions[file['extension']] += 1
+             
+            top_extensions = sorted(extensions.items(), key=lambda x: x[1], reverse=True)[:3]
+            if top_extensions:
+                ext_str = ", ".join([f"{ext}({count})" for ext, count in top_extensions])
+                print(f"              Top extensions: {ext_str}")
+
     def _format_size(self, size_bytes):
-        if size_bytes == 0: return "0 B"
+        """Format file size in human-readable format"""
+        if size_bytes == 0:
+            return "0 B"
         size_names = ["B", "KB", "MB", "GB", "TB"]
         i = 0
         while size_bytes >= 1024 and i < len(size_names) - 1:
@@ -88,7 +117,11 @@ class AdvancedFileClassifier(FileClassifier):
         print(f"Scanning {os.path.abspath(root_path)}... Please wait.")
         self.scanned_path = os.path.abspath(root_path)
         self.results, self.total_files = self.scan_directory(root_path, follow_symlinks)
-        print(f"Scan complete! Found {self.total_files} files.\n")
+        print(f"Scan complete! Found {self.total_files} files.")
+        
+        # Automatically print the summary after scanning
+        self.print_summary(self.results, self.total_files)
+        
         return self.results, self.total_files
 
     def show_largest_files(self, top_n=10):
@@ -212,45 +245,48 @@ class AdvancedFileClassifier(FileClassifier):
 
 
 def main():
+    # Allow directory to be passed as a command-line parameter
+    parser = argparse.ArgumentParser(description="Advanced File Classifier")
+    parser.add_argument('directory', nargs='?', default='.', help='Directory path to scan (default: current directory)')
+    args = parser.parse_args()
+    
     classifier = AdvancedFileClassifier()
     
+    # Scan the directory provided as parameter (or default to '.')
+    classifier.scan(args.directory)
+    
+    # Interactive menu for further actions
     while True:
         print("\n" + "="*30)
         print("  ADVANCED FILE CLASSIFIER  ")
         print("="*30)
-        print("1. Scan Directory")
-        print("2. Show Basic Summary")
-        print("3. Show Largest Files")
-        print("4. Show Detailed Statistics")
-        print("5. Browse by Category")
-        print("6. Export to JSON")
-        print("7. Export to CSV")
-        print("8. Exit")
+        print("1. Scan Another Directory")
+        print("2. Show Largest Files")
+        print("3. Show Detailed Statistics")
+        print("4. Browse by Category")
+        print("5. Export to JSON")
+        print("6. Export to CSV")
+        print("7. Exit")
         
-        choice = input("\nSelect an option (1-8): ").strip()
+        choice = input("\nSelect an option (1-7): ").strip()
         
         if choice == '1':
             path = input("Enter directory path (or press Enter for current): ").strip()
             if not path: path = "."
             classifier.scan(path)
         elif choice == '2':
-            if classifier.results:
-                classifier.print_summary(classifier.results, classifier.total_files)
-            else:
-                print("Please scan a directory first.")
-        elif choice == '3':
             n = input("How many top files to show? (Default 10): ").strip()
             n = int(n) if n.isdigit() else 10
             classifier.show_largest_files(n)
-        elif choice == '4':
+        elif choice == '3':
             classifier.show_detailed_statistics()
-        elif choice == '5':
+        elif choice == '4':
             classifier.browse_category()
-        elif choice == '6':
+        elif choice == '5':
             classifier.export_to_json()
-        elif choice == '7':
+        elif choice == '6':
             classifier.export_to_csv()
-        elif choice == '8':
+        elif choice == '7':
             print("Goodbye!")
             break
         else:
