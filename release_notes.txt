@@ -1,3 +1,30 @@
+Release Notes: File Classifier v4.0.0
+Release Date: June 25, 2026
+Overview
+Version 4.0.0 marks a major architectural milestone for the project. We have completely decoupled the core classification engine from the user interface, transforming the project into a modular library and a dedicated CLI utility. This release prioritizes automation, pipeline integration, and professional code standards while retaining all advanced analytics features.
+🏗️ Architectural Changes
+
+    Modular Separation: The project is now split into two distinct files:
+        file_classifier.py: A pure Python module containing the FileClassifier and AdvancedFileClassifier classes. It contains no execution logic, making it safe to import into other projects, GUIs, or data pipelines.
+        classify_cli.py: A dedicated command-line utility that imports the core module and handles all user interaction and argument parsing.
+    Professional Metadata: Added standardized, PEP-compliant headers to both files, including author information (noproblema), contact details, versioning, and licensing.
+
+🚀 New CLI Capabilities
+
+    Hierarchy as Default: The non-interactive CLI now defaults to outputting the Full 4-Level Hierarchy (Category ➔ MIME Type ➔ Subtype ➔ Extension) directly to stdout.
+    Flag-Based Control: Every feature from the old interactive menu is now accessible via command-line flags (e.g., --stats, --largest 10, --json, --csv).
+    L
+
+    egacy Interactive Mode: The original interactive menu is preserved and accessible via the -i or --interactive flag. In this mode, the script behaves as it did in v3.0.0, showing the basic summary immediately after scanning.
+    Advanced Traversal: Full support for --no-scan-hidden and --follow-symlinks to control how the filesystem is traversed.
+
+📊 Core Engine Features (Retained)
+
+    Deep MIME Parsing: Explicit tracking of MIME types and subtypes for every file.
+    Custom Configurations: Support for external config.json files to define custom categories and rules.
+    Data Export: Seamless export to hierarchical JSON and flat CSV formats.
+    Analytics: Detailed statistics, top-N largest files, and comprehensive directory summaries.
+
 ## ⚙️ v3.0.0 (Extensibility & Advanced Control) - *Current Release*
 **Theme:** Customization, Automation, and Granular Control
 **Overview:** The current major release focuses on making the tool entirely configurable via external files and giving the user absolute control over how the filesystem is traversed.
