@@ -9,37 +9,70 @@ from collections import defaultdict
 
 class FileClassifier:
     def __init__(self):
-        # Define file type categories
+        # Default categories (used if no config file is provided)
         self.categories = {
-            'audio': {'extensions': {'.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.wma'}, 'mime_patterns': ['audio/']},
-            'video': {'extensions': {'.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.mpg'}, 'mime_patterns': ['video/']},
-            'image': {'extensions': {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.webp', '.svg', '.ico'}, 'mime_patterns': ['image/']},
-            'document': {'extensions': {'.pdf', '.doc', '.docx', '.ppt', '.pptx', '.odt', '.odp'}, 'mime_patterns': ['application/pdf', 'application/msword', 'application/vnd.ms-powerpoint']},
-            'spreadsheet': {'extensions': {'.xls', '.xlsx', '.ods', '.csv'}, 'mime_patterns': ['application/vnd.ms-excel', 'application/vnd.openxmlformats']},
-            'text': {'extensions': {'.txt', '.md', '.rst', '.log', '.ini', '.cfg', '.conf', '.xml', '.json', '.yaml', '.yml'}, 'mime_patterns': ['text/']},
-            'archive': {'extensions': {'.zip', '.rar', '.7z', '.tar', '.gz', '.bz2'}, 'mime_patterns': ['application/zip', 'application/x-rar-compressed']},
-            'code': {'extensions': {'.py', '.js', '.html', '.css', '.java', '.cpp', '.c', '.h', '.php', '.rb', '.go', '.rs'}, 'mime_patterns': ['text/x-', 'application/x-']},
-            'executable': {'extensions': {'.exe', '.msi', '.deb', '.rpm', '.dmg', '.app', '.bat', '.sh'}, 'mime_patterns': ['application/x-executable', 'application/x-msdownload']}
+            'audio': {'extensions': {'.mp3', '.wav', '.flac'}, 'mime_types': {'audio'}, 'mime_subtypes': set()},
+            'video': {'extensions': {'.mp4', '.avi', '.mkv'}, 'mime_types': {'video'}, 'mime_subtypes': set()},
+            'image': {'extensions': {'.jpg', '.jpeg', '.png', '.gif'}, 'mime_types': {'image'}, 'mime_subtypes': set()},
+            'document': {'extensions': {'.pdf', '.doc', '.docx'}, 'mime_types': {'application'}, 'mime_subtypes': {'pdf', 'msword'}},
+            'text': {'extensions': {'.txt', '.md', '.log'}, 'mime_types': {'text'}, 'mime_subtypes': set()},
+            'archive': {'extensions': {'.zip', '.rar', '.7z', '.tar'}, 'mime_types': {'application'}, 'mime_subtypes': {'zip', 'x-tar'}},
+            'code': {'extensions': {'.py', '.js', '.html', '.css'}, 'mime_types': {'text', 'application'}, 'mime_subtypes': {'x-python', 'javascript'}},
+            'executable': {'extensions': {'.exe', '.msi', '.sh'}, 'mime_types': {'application'}, 'mime_subtypes': {'x-executable', 'x-msdownload'}}
         }
         mimetypes.init()
 
+    def load_config(self, config_path):
+        """Loads custom categories from a JSON configuration file."""
+        try:
+            with open(config_path, 'r', encoding='utf-8') as f:
+                config_data = json.load(f)
+            
+            if 'categories' in config_data:
+                self.categories = {}
+                for cat_name, rules in config_data['categories'].items():
+                    self.categories[cat_name] = {
+                        'extensions': set(rules.get('extensions', [])),
+                        'mime_types': set(rules.get('mime_types', [])),
+                        'mime_subtypes': set(rules.get('mime_subtypes', []))
+                    }
+                print(f"✅ Successfully loaded custom configuration from '{config_path}'")
+            else:
+                print("⚠️ Warning: 'categories' key not found in config file. Using defaults.")
+        except FileNotFoundError:
+            print(f"❌ Error: Config file '{config_path}' not found. Using defaults.")
+        except json.JSONDecodeError:
+            print(f"❌ Error: '{config_path}' is not valid JSON. Using defaults.")
+
     def classify_file(self, file_path):
-        """Classify a single file by type"""
+        """Classify a single file and return category, mime_type, and mime_subtype."""
         path = Path(file_path)
         ext = path.suffix.lower()
-        mime_type, _ = mimetypes.guess_type(str(file_path))
+        
+        mime_str, _ = mimetypes.guess_type(str(file_path))
+        if mime_str and '/' in mime_str:
+            mime_type, mime_subtype = mime_str.split('/', 1)
+        else:
+            mime_type = mime_str if mime_str else 'unknown'
+            mime_subtype = 'unknown'
         
         for category, rules in self.categories.items():
             if ext in rules['extensions']:
-                return category
-            if mime_type:
-                for pattern in rules['mime_patterns']:
-                    if mime_type.startswith(pattern):
-                        return category 
-        return 'other'
+                return category, mime_type, mime_subtype
+            
+            if mime_type in rules['mime_types']:
+                if not rules['mime_subtypes']:
+                    return category, mime_type, mime_subtype
+                else:
+                    if mime_subtype:
+                        for sub_pattern in rules['mime_subtypes']:
+                            if mime_subtype == sub_pattern or mime_subtype.startswith(sub_pattern):
+                                return category, mime_type, mime_subtype
+                                
+        return 'other', mime_type, mime_subtype
 
-    def scan_directory(self, root_path, follow_symlinks=False):
-        """Scan directory tree and classify all files"""
+    def scan_directory(self, root_path, follow_symlinks=False, ignore_hidden=False):
+        """Scan directory tree and classify all files."""
         root = Path(root_path)
         if not root.exists():
             raise ValueError(f"Directory does not exist: {root_path}")
@@ -50,6 +83,12 @@ class FileClassifier:
         total_files = 0
         
         for file_path in root.rglob('*'):
+            # 1. Ignore hidden files and directories if requested
+            if ignore_hidden:
+                if any(part.startswith('.') for part in file_path.relative_to(root).parts):
+                    continue
+            
+            # 2. Handle symlinks
             if follow_symlinks and file_path.is_symlink():
                 try:
                     file_path = file_path.resolve()
@@ -58,12 +97,14 @@ class FileClassifier:
             
             if file_path.is_file():
                 try:
-                    file_type = self.classify_file(file_path)
+                    file_type, mime_type, mime_subtype = self.classify_file(file_path)
                     results[file_type].append({
                         'path': str(file_path),
                         'name': file_path.name,
                         'size': file_path.stat().st_size,
-                        'extension': file_path.suffix.lower()
+                        'extension': file_path.suffix.lower() or 'no_extension',
+                        'mime_type': mime_type,
+                        'mime_subtype': mime_subtype
                     })
                     total_files += 1
                 except PermissionError:
@@ -71,33 +112,9 @@ class FileClassifier:
                     
         return dict(results), total_files
 
-    def print_summary(self, results, total_files):
-        """Print a summary of the classification results"""
-        print(f"\n{'='*50}")
-        print("FILE CLASSIFICATION SUMMARY")
-        print(f"{'='*50}")
-        print(f"Total files scanned: {total_files}")
-        print(f"{'='*50}")
-        
-        for category, files in sorted(results.items()):
-            count = len(files)
-            percentage = (count / total_files * 100) if total_files > 0 else 0
-            total_size = sum(f['size'] for f in files)
-            print(f"{category.upper():<12}: {count:>4} files ({percentage:5.1f}%) - {self._format_size(total_size)}")
-            
-            extensions = defaultdict(int)
-            for file in files:
-                extensions[file['extension']] += 1
-             
-            top_extensions = sorted(extensions.items(), key=lambda x: x[1], reverse=True)[:3]
-            if top_extensions:
-                ext_str = ", ".join([f"{ext}({count})" for ext, count in top_extensions])
-                print(f"              Top extensions: {ext_str}")
-
     def _format_size(self, size_bytes):
-        """Format file size in human-readable format"""
-        if size_bytes == 0:
-            return "0 B"
+        """Format file size in human-readable format."""
+        if size_bytes == 0: return "0 B"
         size_names = ["B", "KB", "MB", "GB", "TB"]
         i = 0
         while size_bytes >= 1024 and i < len(size_names) - 1:
@@ -113,33 +130,69 @@ class AdvancedFileClassifier(FileClassifier):
         self.total_files = 0
         self.scanned_path = ""
 
-    def scan(self, root_path, follow_symlinks=False):
-        print(f"Scanning {os.path.abspath(root_path)}... Please wait.")
+    def scan(self, root_path, follow_symlinks=False, ignore_hidden=False):
+        """Scan directory and automatically print the basic summary."""
+        print(f"\nScanning {os.path.abspath(root_path)}... Please wait.")
         self.scanned_path = os.path.abspath(root_path)
-        self.results, self.total_files = self.scan_directory(root_path, follow_symlinks)
+        self.results, self.total_files = self.scan_directory(root_path, follow_symlinks, ignore_hidden)
         print(f"Scan complete! Found {self.total_files} files.")
+
+    def _build_hierarchy(self):
+        """Builds the nested dictionary structure for JSON and Hierarchy display."""
+        hierarchy = {}
+        for category, files in self.results.items():
+            hierarchy[category] = {}
+            for f in files:
+                m_type = f.get('mime_type', 'unknown')
+                m_sub = f.get('mime_subtype', 'unknown')
+                ext = f.get('extension', 'no_extension')
+
+                if m_type not in hierarchy[category]:
+                    hierarchy[category][m_type] = {}
+                if m_sub not in hierarchy[category][m_type]:
+                    hierarchy[category][m_type][m_sub] = {}
+                if ext not in hierarchy[category][m_type][m_sub]:
+                    hierarchy[category][m_type][m_sub][ext] = []
+
+                hierarchy[category][m_type][m_sub][ext].append({
+                    'name': f['name'],
+                    'path': f['path'],
+                    'size': f['size']
+                })
+        return hierarchy
+
+    def show_full_hierarchy(self):
+        """Print the console output grouped by Category -> Type -> Subtype -> Extension."""
+        if not self.results:
+            print("No data available. Please scan a directory first.")
+            return
+        hierarchy = self._build_hierarchy()
+        print(f"\n{'='*60}")
+        print("FULL FILE HIERARCHY (Category > Type > Subtype > Ext)")
+        print(f"{'='*60}")
         
-        # Automatically print the summary after scanning
-        self.print_summary(self.results, self.total_files)
-        
-        return self.results, self.total_files
+        for cat, types in hierarchy.items():
+            print(f"\n[{cat.upper()}]")
+            for m_type, subtypes in types.items():
+                print(f"  ├─ Type: {m_type}")
+                for m_sub, exts in subtypes.items():
+                    print(f"  │  ├─ Subtype: {m_sub}")
+                    for ext, files in exts.items():
+                        total_size = sum(f['size'] for f in files)
+                        print(f"  │  │  ├─ Ext: {ext:<10} | {len(files):>4} files | {self._format_size(total_size)}")
 
     def show_largest_files(self, top_n=10):
         if not self.results:
             print("No data available. Please scan a directory first.")
             return
             
-        all_files = []
-        for cat, files in self.results.items():
-            for f in files:
-                all_files.append((f['name'], f['path'], f['size'], cat))
-                
-        all_files.sort(key=lambda x: x[2], reverse=True)
+        all_files = [f for files in self.results.values() for f in files]
+        all_files.sort(key=lambda x: x['size'], reverse=True)
         
         print(f"\n--- TOP {top_n} LARGEST FILES ---")
-        for i, (name, path, size, cat) in enumerate(all_files[:top_n], 1):
-            print(f"{i:2}. [{cat.upper():<11}] {self._format_size(size):>8} | {name}")
-            print(f"    Path: {path}")
+        for i, f in enumerate(all_files[:top_n], 1):
+            print(f"{i:2}. [{f['mime_type']}/{f['mime_subtype']}] {self._format_size(f['size']):>8} | {f['name']}")
+            print(f"    Path: {f['path']}")
 
     def export_to_json(self, filename=None):
         if not self.results:
@@ -155,12 +208,12 @@ class AdvancedFileClassifier(FileClassifier):
                 "scanned_path": self.scanned_path,
                 "total_files": self.total_files
             },
-            "categories": self.results
+            "hierarchy": self._build_hierarchy()
         }
         
         with open(filename, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=4)
-        print(f"Successfully exported to {os.path.abspath(filename)}")
+        print(f"Successfully exported hierarchical JSON to {os.path.abspath(filename)}")
 
     def export_to_csv(self, filename=None):
         if not self.results:
@@ -173,46 +226,21 @@ class AdvancedFileClassifier(FileClassifier):
             
         with open(filename, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(['Category', 'Name', 'Extension', 'Size (Bytes)', 'Size (Human)', 'Path'])
+            writer.writerow(['Category', 'MIME Type', 'MIME Subtype', 'Extension', 'Name', 'Size (Bytes)', 'Size (Human)', 'Path'])
             
             for category, files in self.results.items():
                 for file in sorted(files, key=lambda x: x['size'], reverse=True):
                     writer.writerow([
                         category,
-                        file['name'],
+                        file.get('mime_type', 'unknown'),
+                        file.get('mime_subtype', 'unknown'),
                         file['extension'],
+                        file['name'],
                         file['size'],
                         self._format_size(file['size']),
                         file['path']
                     ])
-        print(f"Successfully exported to {os.path.abspath(filename)}")
-
-    def browse_category(self):
-        if not self.results:
-            print("No data available. Please scan a directory first.")
-            return
-            
-        categories = sorted(self.results.keys())
-        print("\n--- AVAILABLE CATEGORIES ---")
-        for i, cat in enumerate(categories, 1):
-            print(f"{i}. {cat.upper()} ({len(self.results[cat])} files)")
-            
-        choice = input("\nEnter category name or number to browse: ").strip().lower()
-        
-        selected_cat = None
-        if choice.isdigit() and 1 <= int(choice) <= len(categories):
-            selected_cat = categories[int(choice) - 1]
-        elif choice in categories:
-            selected_cat = choice
-            
-        if not selected_cat:
-            print("Invalid selection.")
-            return
-            
-        files = sorted(self.results[selected_cat], key=lambda x: x['size'], reverse=True)
-        print(f"\n--- FILES IN '{selected_cat.upper()}' (Sorted by Size) ---")
-        for f in files:
-            print(f"[{self._format_size(f['size']):>8}] {f['name']}")
+        print(f"Successfully exported CSV to {os.path.abspath(filename)}")
 
     def show_detailed_statistics(self):
         if not self.results:
@@ -221,14 +249,13 @@ class AdvancedFileClassifier(FileClassifier):
             
         all_files = [f for files in self.results.values() for f in files]
         if not all_files:
-            print("No files found in the scanned directory.")
+            print("No files found.")
             return
 
         total_size = sum(f['size'] for f in all_files)
         avg_size = total_size / len(all_files)
         largest = max(all_files, key=lambda x: x['size'])
         smallest = min(all_files, key=lambda x: x['size'])
-        unique_exts = len(set(f['extension'] for f in all_files))
         
         print("\n" + "="*50)
         print("DETAILED STATISTICS")
@@ -237,7 +264,6 @@ class AdvancedFileClassifier(FileClassifier):
         print(f"Total Files      : {self.total_files}")
         print(f"Total Size       : {self._format_size(total_size)}")
         print(f"Average File Size: {self._format_size(avg_size)}")
-        print(f"Unique Extensions: {unique_exts}")
         print("-" * 50)
         print(f"Largest File     : {largest['name']} ({self._format_size(largest['size'])})")
         print(f"Smallest File    : {smallest['name']} ({self._format_size(smallest['size'])})")
@@ -245,27 +271,40 @@ class AdvancedFileClassifier(FileClassifier):
 
 
 def main():
-    # Allow directory to be passed as a command-line parameter
     parser = argparse.ArgumentParser(description="Advanced File Classifier")
-    parser.add_argument('directory', nargs='?', default='.', help='Directory path to scan (default: current directory)')
+    parser.add_argument('directory', nargs='?', default='.', help='Directory path to scan')
+    parser.add_argument('-c', '--config', type=str, help='Path to custom JSON configuration file')
+    
+    # New parameters for symlinks and hidden files
+    parser.add_argument('--follow-symlinks', action='store_true', help='Follow symbolic links')
+    parser.add_argument('--no-follow-symlinks', dest='follow_symlinks', action='store_false', help='Do not follow symbolic links (default)')
+    parser.add_argument('--no-scan-hidden', action='store_true', help='Ignore hidden files and directories (e.g., .git, .venv)')
+    parser.set_defaults(follow_symlinks=False)
+    
     args = parser.parse_args()
     
     classifier = AdvancedFileClassifier()
     
-    # Scan the directory provided as parameter (or default to '.')
-    classifier.scan(args.directory)
+    # Load custom config if provided
+    if args.config:
+        classifier.load_config(args.config)
+    elif os.path.exists('config.json'):
+        classifier.load_config('config.json')
+
+    # Initial scan using CLI arguments
+    classifier.scan(args.directory, follow_symlinks=args.follow_symlinks, ignore_hidden=args.no_scan_hidden)
     
-    # Interactive menu for further actions
+    # Streamlined Interactive Menu
     while True:
-        print("\n" + "="*30)
-        print("  ADVANCED FILE CLASSIFIER  ")
-        print("="*30)
+        print("\n" + "="*35)
+        print("  ADVANCED FILE CLASSIFIER MENU  ")
+        print("="*35)
         print("1. Scan Another Directory")
-        print("2. Show Largest Files")
-        print("3. Show Detailed Statistics")
-        print("4. Browse by Category")
-        print("5. Export to JSON")
-        print("6. Export to CSV")
+        print("2. Show Full Hierarchy (Type/Subtype/Ext)")
+        print("3. Show Largest Files")
+        print("4. Show Detailed Statistics")
+        print("5. Export to JSON (Hierarchical)")
+        print("6. Export to CSV (Flat)")
         print("7. Exit")
         
         choice = input("\nSelect an option (1-7): ").strip()
@@ -273,15 +312,23 @@ def main():
         if choice == '1':
             path = input("Enter directory path (or press Enter for current): ").strip()
             if not path: path = "."
-            classifier.scan(path)
+            
+            # Prompt for scan options in interactive mode
+            follow_input = input("Follow symlinks? (y/n) [default: n]: ").strip().lower()
+            follow = follow_input == 'y'
+            
+            hidden_input = input("Ignore hidden files? (y/n) [default: n]: ").strip().lower()
+            ignore_hidden = hidden_input == 'y'
+            
+            classifier.scan(path, follow_symlinks=follow, ignore_hidden=ignore_hidden)
         elif choice == '2':
+            classifier.show_full_hierarchy()
+        elif choice == '3':
             n = input("How many top files to show? (Default 10): ").strip()
             n = int(n) if n.isdigit() else 10
             classifier.show_largest_files(n)
-        elif choice == '3':
-            classifier.show_detailed_statistics()
         elif choice == '4':
-            classifier.browse_category()
+            classifier.show_detailed_statistics()
         elif choice == '5':
             classifier.export_to_json()
         elif choice == '6':

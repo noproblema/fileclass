@@ -1,0 +1,70 @@
+## ⚙️ v3.0.0 (Extensibility & Advanced Control) - *Current Release*
+**Theme:** Customization, Automation, and Granular Control
+**Overview:** The current major release focuses on making the tool entirely configurable via external files and giving the user absolute control over how the filesystem is traversed.
+* **Custom Configurations (`config.json`):**
+  * Users can now define their own custom categories, extensions, and MIME rules in an external JSON file.
+  * The script automatically loads `config.json` from the local directory or accepts a custom path via the `-c / --config` CLI flag.
+* **Advanced Traversal Flags:**
+  * `--no-scan-hidden`: Explicitly ignores hidden files and directories (crucial for clean codebase audits).
+  * `--follow-symlinks` / `--no-follow-symlinks`: Gives the user explicit control over symbolic link traversal to prevent infinite loops or target specific linked directories.
+* **Menu Cleanup:** Removed the redundant "Show Basic Summary" option from the interactive menu to streamline the user experience.
+* **Interactive Prompts:** When scanning a new directory via the interactive menu, the user is now prompted to apply the hidden/symlink flags on the fly.
+
+---
+
+## 🌳 v2.1.0 (Granular MIME Hierarchy)
+**Theme:** Deep Metadata Tracking and Structured Output
+**Overview:** Shifted the classification engine to explicitly parse and track the exact MIME Type and MIME Subtype of every file, allowing for much deeper data analysis.
+* **MIME Parsing Engine:** The script now explicitly splits MIME strings (e.g., `application/pdf` ➔ Type: `application`, Subtype: `pdf`).
+* **4-Level Hierarchy:** Console output and JSON exports were completely restructured into a strict nested tree:
+  **Category** ➔ **MIME Type** ➔ **MIME Subtype** ➔ **Extension**
+* **Metadata Enrichment:** MIME data is now tracked on a per-file basis and included as dedicated columns in the CSV export.
+
+---
+
+## 📊 v2.0.0 (Advanced Analytics)
+**Theme:** Deep Insights, Exporting, and Interactivity
+**Overview:** Introduced the `AdvancedFileClassifier` subclass, transforming the tool from a simple reporting script into a comprehensive storage analysis engine.
+* **New Interactive Menu:** The script now opens a post-scan menu allowing users to explore data without restarting the app.
+* **Advanced Analytics:**
+  * **Top N Largest Files:** Instantly identify storage hogs across the entire directory tree.
+  * **Detailed Statistics:** Calculate total size, average file size, and identify the absolute largest and smallest files.
+* **Data Export:**
+  * **CSV Export:** Flat-file export for easy import into Excel or pandas.
+  * **JSON Export:** Structured data export for integration with external data pipelines.
+* **UX Improvements:**
+  * The basic summary is now automatically printed to the console the millisecond the scan completes.
+
+---
+
+## 🚀 v1.0.0 (First Stable Release)
+**Theme:** Foundation, Stability, and CLI Integration
+**Overview:** The codebase was completely refactored to fix all structural bugs, optimize performance, and transition the tool from an interactive script to a proper Command Line Interface (CLI) utility.
+* **Bug Fixes & Refactoring:**
+  * Fixed all class indentation and scope issues.
+  * Restored missing "dunder" methods (`__init__`, `__name__ == "__main__"`).
+  * Repaired all broken f-strings and docstring syntax.
+* **CLI Upgrade:**
+  * Replaced `input()` prompts with Python's `argparse`.
+  * Added positional `directory` argument to allow direct terminal scanning (e.g., `python file_classifier.py /path/to/dir`).
+* **Robustness & Performance:**
+  * Added graceful error handling for `PermissionError` (prevents crashes on restricted system folders).
+  * Optimized MIME-type guessing to act strictly as a fallback, drastically improving scan speeds.
+  * Added the `--ignore-hidden` flag to skip `.git` and `.venv` directories.
+
+---
+
+## 📦 v0.1.0 (Initial Prototype)
+**Status:** Pre-Release / Conceptual
+**Overview:** The original foundational script designed to scan directories and group files into 9 predefined categories based on extensions and MIME patterns.
+* **Core Features:**
+  * Recursive directory scanning using `pathlib`.
+  * Dual-pass classification: Fast extension lookup with a fallback to `mimetypes` pattern matching.
+  * Human-readable console summary with top extension breakdowns.
+  * Interactive text file report generation.
+* **Known Issues (Pre-Release):**
+  * Contained critical Python syntax errors, including missing double underscores on `__init__` and `__main__`.
+  * Severe indentation issues caused class methods to fall out of scope.
+  * Broken f-string formatting and docstrings.
+  * Relied on interactive `input()` prompts, making it unsuitable for automation.
+
